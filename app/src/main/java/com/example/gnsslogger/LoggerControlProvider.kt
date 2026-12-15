@@ -137,6 +137,9 @@ private fun clock(context: Context) = JSONObject()
 
 internal fun canDeleteTestRun(state: String, active: Boolean) = state == "STOPPED" && !active
 
+internal fun validStartOptions(options: List<String>) =
+    options.size == options.toSet().size && options.all { it in setOf("nmea", "status_only", "cold_start") }
+
 internal fun validId(value: String) = runCatching { UUID.fromString(value).toString() }.getOrNull() == value
 
 class LoggerControlProvider : ContentProvider() {
@@ -155,6 +158,7 @@ class LoggerControlProvider : ContentProvider() {
                 "capabilities" -> JSONObject().put("protocol_version", 1).put("schema_version", 1)
                     .put("app_version", app.packageManager.getPackageInfo(app.packageName, 0).versionName)
                     .put("operations", JSONArray(listOf("start", "status", "stop", "mark", "clock", "export", "delete_run")))
+                    .put("start_options", JSONArray(listOf("nmea", "status_only", "cold_start")))
                 "clock" -> clock(app)
                 "export" -> if (validId(value)) LoggerRun(app, value).export() else errorReply("INVALID_RUN_ID")
                 else -> {
@@ -179,7 +183,7 @@ class LoggerControlProvider : ContentProvider() {
         when (method) {
             "start" -> {
                 val options = args.drop(1)
-                if (options.size != options.toSet().size || options.any { it !in setOf("nmea", "status_only") }) {
+                if (!validStartOptions(options)) {
                     return errorReply("INVALID_OPTIONS")
                 }
                 if (run.read() == null) {
@@ -189,7 +193,8 @@ class LoggerControlProvider : ContentProvider() {
                         ContextCompat.startForegroundService(app, Intent(app, GnssLoggerService::class.java)
                             .setAction(AppActions.ACTION_START_LOGGING).putExtra("test_run_id", id)
                             .putExtra("test_collect_nmea", "nmea" in options)
-                            .putExtra("test_collect_raw", "status_only" !in options))
+                            .putExtra("test_collect_raw", "status_only" !in options)
+                            .putExtra("test_cold_start", "cold_start" in options))
                     } catch (error: RuntimeException) {
                         run.transition("ERROR", reason = "FOREGROUND_START_DENIED")
                     }

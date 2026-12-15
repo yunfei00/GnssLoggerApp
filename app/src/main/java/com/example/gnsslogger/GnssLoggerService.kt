@@ -48,6 +48,7 @@ class GnssLoggerService : Service() {
     @Volatile private var testRun: LoggerRun? = null
     private var testCollectNmea = false
     private var testCollectRaw = true
+    private var testColdStart = false
     @Volatile private var testWriteFailed = false
     private var gnssThread: HandlerThread? = null
     private var collector: GnssCollector? = null
@@ -166,6 +167,7 @@ class GnssLoggerService : Service() {
                     testRun = requested
                     testCollectNmea = intent.getBooleanExtra("test_collect_nmea", false)
                     testCollectRaw = intent.getBooleanExtra("test_collect_raw", true)
+                    testColdStart = requested != null && intent.getBooleanExtra("test_cold_start", false)
                     testWriteFailed = false
                     NotificationHelper.ensureChannel(this)
                     startForegroundWithType(
@@ -201,6 +203,17 @@ class GnssLoggerService : Service() {
             publishError("GPS 未开启，请在系统设置中打开位置信息")
             return
         }
+        val run = testRun
+        if (run != null && testColdStart) {
+            try {
+                requestColdStart(run)
+            } catch (error: Exception) {
+                Log.w("GnssLoggerService", "GNSS cold start request failed", error)
+                publishError("GNSS 冷启动请求失败")
+                run.transition("ERROR", reason = "COLD_START_FAILED")
+                return
+            }
+        }
         try {
             startLoggingInternal()
         } catch (e: Exception) {
@@ -211,6 +224,23 @@ class GnssLoggerService : Service() {
             publishError("启动失败: ${e.message}")
             stopSelf()
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun requestColdStart(run: LoggerRun) {
+        check(ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED) { "Precise location required" }
+        val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        // AOSP accepts null extras as a request to delete all GNSS aiding data.
+        // The framework return value does not prove that the vendor HAL cleared it.
+        check(manager.sendExtraCommand(LocationManager.GPS_PROVIDER, "delete_aiding_data", null)) {
+            "Cold start request rejected"
+        }
+        val record = requireNotNull(run.read())
+        record.put("cold_start_status", "REQUESTED")
+            .put("cold_start_elapsed_realtime_nanos", SystemClock.elapsedRealtimeNanos())
+            .put("cold_start_timestamp_ms", System.currentTimeMillis())
+        run.write(record)
     }
 
     private fun stopLoggingFromIntent() {

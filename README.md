@@ -199,3 +199,7 @@ git push origin v1.0.0
 ### 删除指定自动化会话
 
 新增可选 v1 `delete_run` 能力：仅 shell 调用，参数为完整运行 UUID，只删除已 STOPPED 且非活动的协议会话目录；返回 DELETED 与 run ID。上位机必须先完整导出校验并由用户确认。普通采集历史及其他运行不受影响；旧客户端兼容。
+
+### 自动化 GNSS 冷启动（待真机验收）
+
+协议 v1 capabilities 新增 `start_options`，包含 `cold_start`。上位机在新测试会话的 start 参数中显式带该标记时，服务在开始 GNSS 采集前请求 `LocationManager.sendExtraCommand(GPS_PROVIDER, "delete_aiding_data", null)`，并记录 `cold_start_status=REQUESTED` 及时间。重复 start 同一 UUID 不重复清除；已有采集任务拒绝冲突启动；旧上位机、普通手动采集默认不清除。请求异常或被拒绝则停止本次启动。Android 返回值不能证明芯片/厂商 HAL 已实际删除全部辅助数据，需实机验证。该功能不清除历史采集日志、不获取 Root。
