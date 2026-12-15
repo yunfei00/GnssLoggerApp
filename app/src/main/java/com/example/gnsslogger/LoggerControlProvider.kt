@@ -135,6 +135,8 @@ private fun clock(context: Context) = JSONObject()
     .put("timestamp_ms", System.currentTimeMillis())
     .put("boot_count", bootCount(context))
 
+internal fun canDeleteTestRun(state: String, active: Boolean) = state == "STOPPED" && !active
+
 internal fun validId(value: String) = runCatching { UUID.fromString(value).toString() }.getOrNull() == value
 
 class LoggerControlProvider : ContentProvider() {
@@ -152,7 +154,7 @@ class LoggerControlProvider : ContentProvider() {
             when (method) {
                 "capabilities" -> JSONObject().put("protocol_version", 1).put("schema_version", 1)
                     .put("app_version", app.packageManager.getPackageInfo(app.packageName, 0).versionName)
-                    .put("operations", JSONArray(listOf("start", "status", "stop", "mark", "clock", "export")))
+                    .put("operations", JSONArray(listOf("start", "status", "stop", "mark", "clock", "export", "delete_run")))
                 "clock" -> clock(app)
                 "export" -> if (validId(value)) LoggerRun(app, value).export() else errorReply("INVALID_RUN_ID")
                 else -> {
@@ -202,6 +204,18 @@ class LoggerControlProvider : ContentProvider() {
                     return run.status()
                 }
                 return state
+            }
+            "delete_run" -> {
+                if (args.size != 1) return errorReply("INVALID_RUN_ID")
+                val state = run.read() ?: return errorReply("UNKNOWN_RUN")
+                if (!canDeleteTestRun(state.optString("state"), GnssLoggerService.activeTestRun() == id)) {
+                    return errorReply("LOGGER_NOT_STOPPED")
+                }
+                if (run.directory.canonicalFile.parentFile != File(app.filesDir, "gnss-test").canonicalFile) {
+                    return errorReply("INVALID_RUN_DIRECTORY")
+                }
+                if (!run.directory.deleteRecursively()) return errorReply("DELETE_FAILED")
+                return JSONObject().put("state", "DELETED").put("test_run_id", id)
             }
             "mark" -> {
                 if (args.size != 4 || !validId(args[1]) || !validId(args[2]) || args[3] !in EVENTS) {

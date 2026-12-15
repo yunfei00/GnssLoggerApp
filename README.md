@@ -195,3 +195,7 @@ git push origin v1.0.0
 
 - Kotlin + Android Gradle Plugin 8.x，`minSdk` 26，`targetSdk` 35。
 - 编译：`./gradlew :app:assembleDebug`（Windows 使用 `gradlew.bat`）。
+
+### 删除指定自动化会话
+
+新增可选 v1 `delete_run` 能力：仅 shell 调用，参数为完整运行 UUID，只删除已 STOPPED 且非活动的协议会话目录；返回 DELETED 与 run ID。上位机必须先完整导出校验并由用户确认。普通采集历史及其他运行不受影响；旧客户端兼容。
